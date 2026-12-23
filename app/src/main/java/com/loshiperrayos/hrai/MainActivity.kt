@@ -154,7 +154,7 @@ fun HRApp(context: Context) {
 private suspend fun askGemini(key: String, prompt: String): String = withContext(Dispatchers.IO) {
     if (key.isBlank()) return@withContext "Error: configura tu API key de Gemini en Ajustes."
     try {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8"))
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8"))
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20000
@@ -168,7 +168,17 @@ private suspend fun askGemini(key: String, prompt: String): String = withContext
         val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
         val response = stream.bufferedReader().use { it.readText() }
         connection.disconnect()
-        if (responseCode !in 200..299) return@withContext "Error: Gemini respondió HTTP $responseCode. Revisa tu API key y cuota."
+        if (responseCode !in 200..299) {
+            val detail = try {
+                JSONObject(response).optJSONObject("error")?.optString("message").orEmpty()
+            } catch (_: Exception) { "" }
+            val safeDetail = detail.take(240)
+            return@withContext if (safeDetail.isNotBlank()) {
+                "Error HTTP $responseCode: $safeDetail"
+            } else {
+                "Error HTTP $responseCode. Google no entregó más detalles."
+            }
+        }
         JSONObject(response).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text") ?: "No recibí una respuesta de Gemini."
     } catch (e: Exception) {
         "Error: No se pudo conectar con Gemini. Comprueba tu internet e inténtalo de nuevo."
